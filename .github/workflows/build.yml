@@ -1,0 +1,29 @@
+name: Build Apple Silicon VST3
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Apple Silicon runner
+        run: test "$(uname -m)" = arm64
+      - name: Configure Apple Silicon
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Build
+        run: cmake --build build --config Release --parallel 3
+      - name: Test DSP, state and editor
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Install in a temporary directory and test the original VST3
+        run: |
+          export YODO_KNIGHT_STATION_INSTALL_DIR="$RUNNER_TEMP/StationTest"
+          bash scripts/build-sign-install-mac.sh --install-only "$PWD/build/YodoKnightStation_artefacts/Release/VST3/YodoKnightStation.vst3"
+          build/plugin_checks "$YODO_KNIGHT_STATION_INSTALL_DIR/Knight Station.vst3"
+      - name: Ad-hoc sign and archive
+        run: |
+          codesign --force --deep --sign - "build/YodoKnightStation_artefacts/Release/VST3/YodoKnightStation.vst3"
+          codesign --verify --deep --strict "build/YodoKnightStation_artefacts/Release/VST3/YodoKnightStation.vst3"
+          ditto -c -k --sequesterRsrc --keepParent "build/YodoKnightStation_artefacts/Release/VST3/YodoKnightStation.vst3" YodoKnightStation-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YodoKnightStation-macOS-arm64
+          path: YodoKnightStation-macOS-arm64.zip
